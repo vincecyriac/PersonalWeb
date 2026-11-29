@@ -62,8 +62,62 @@ document.addEventListener('DOMContentLoaded', () => {
   const EMAILJS_SERVICE_ID = 'service_7z12yjm';
   const EMAILJS_TEMPLATE_ID = 'template_02uikno';
 
+  // reCAPTCHA v2 site key (public). Leave empty to disable the CAPTCHA.
+  // The matching secret key lives in the EmailJS template settings, never here.
+  const RECAPTCHA_SITE_KEY = '6LcxEjguAAAAAKeZKdwQK1fJnpoK32kp80Pg1K3T';
+
+  // Anti-spam: submissions faster than this after page load are treated as bots
+  const MIN_FILL_MS = 4000;
+  const formReadyAt = Date.now();
+
+  const captchaEl = document.getElementById('cf-captcha');
+  let captchaWidgetId = null;
+
+  function loadCaptcha() {
+    if (!RECAPTCHA_SITE_KEY || !captchaEl || document.getElementById('recaptcha-api')) return;
+    window.onRecaptchaLoad = function () {
+      captchaWidgetId = window.grecaptcha.render(captchaEl, {
+        sitekey: RECAPTCHA_SITE_KEY,
+        theme: 'dark'
+      });
+    };
+    const script = document.createElement('script');
+    script.id = 'recaptcha-api';
+    script.src = 'https://www.google.com/recaptcha/api.js?onload=onRecaptchaLoad&render=explicit';
+    script.async = true;
+    script.defer = true;
+    document.head.appendChild(script);
+  }
+
+  function resetCaptcha() {
+    if (captchaWidgetId !== null) window.grecaptcha.reset(captchaWidgetId);
+  }
+
   if (form) {
-    if (window.emailjs) window.emailjs.init(EMAILJS_PUBLIC_KEY);
+    if (window.emailjs) {
+      window.emailjs.init({
+        publicKey: EMAILJS_PUBLIC_KEY,
+        blockHeadless: true,
+        limitRate: { id: 'contact-form', throttle: 30000 }
+      });
+    }
+
+    // Load Google's script only once the contact form is near the viewport
+    if (RECAPTCHA_SITE_KEY && captchaEl) {
+      captchaEl.hidden = false;
+      if ('IntersectionObserver' in window) {
+        const captchaObserver = new IntersectionObserver(function (entries) {
+          if (entries.some(function (entry) { return entry.isIntersecting; })) {
+            captchaObserver.disconnect();
+            loadCaptcha();
+          }
+        }, { rootMargin: '400px 0px' });
+        captchaObserver.observe(form);
+      } else {
+        loadCaptcha();
+      }
+      form.addEventListener('focusin', loadCaptcha, { once: true });
+    }
 
     form.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -86,16 +140,38 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
+      // Pretend success to bots so they don't adapt and retry
+      if (looksLikeSpam(name, message)) {
+        showStatus(statusEl, 'success', 'Message delivered successfully.');
+        form.reset();
+        return;
+      }
+
+      const params = {
+        from_name: name,
+        from_email: email,
+        message: message,
+        to_name: 'Vince Cyriac'
+      };
+
+      if (RECAPTCHA_SITE_KEY) {
+        if (captchaWidgetId === null) {
+          showStatus(statusEl, 'error', 'The verification check could not load. Please email vincecyriac.dev@gmail.com.');
+          return;
+        }
+        const token = window.grecaptcha.getResponse(captchaWidgetId);
+        if (!token) {
+          showStatus(statusEl, 'error', 'Please tick “I’m not a robot” before sending.');
+          return;
+        }
+        params['g-recaptcha-response'] = token;
+      }
+
       submitBtn.disabled = true;
       submitBtn.textContent = 'Sending...';
       showStatus(statusEl, '', 'Sending message...');
 
-      window.emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, {
-          from_name: name,
-          from_email: email,
-          message: message,
-          to_name: 'Vince Cyriac'
-        })
+      window.emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, params)
         .then(function () {
           showStatus(statusEl, 'success', 'Message delivered successfully.');
           form.reset();
@@ -106,8 +182,21 @@ document.addEventListener('DOMContentLoaded', () => {
           showStatus(statusEl, 'error', 'Failed to send. Please try again.');
           submitBtn.disabled = false;
           submitBtn.textContent = 'Send Message';
-        });
+        })
+        // A solved CAPTCHA token can only be used once
+        .finally(resetCaptcha);
     });
+  }
+
+  function looksLikeSpam(name, message) {
+    const honeypot = document.getElementById('cf-website');
+    if (honeypot && honeypot.value) return true;
+    if (Date.now() - formReadyAt < MIN_FILL_MS) return true;
+    // Digits-only or symbol-only messages, e.g. "5176816572"
+    if (!/\p{L}/u.test(message)) return true;
+    // Single random-case token names, e.g. "TQLccYuTOoCOZomGaUDQixC"
+    if (!/\s/.test(name) && name.length >= 15 && (name.match(/\p{Lu}/gu) || []).length >= 4) return true;
+    return false;
   }
 
   function showStatus(el, type, msg) {

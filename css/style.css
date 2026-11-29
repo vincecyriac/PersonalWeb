@@ -1402,6 +1402,21 @@ h1 {
   min-height:120px;
 }
 
+/* Reserves the reCAPTCHA widget's height so the form doesn't jump when it loads */
+.form-captcha {
+  min-height:78px;
+  margin-bottom:22px;
+}
+
+/* Honeypot: off-screen rather than display:none, which some bots skip */
+.form-hp {
+  position:absolute;
+  left:-10000px;
+  width:1px;
+  height:1px;
+  overflow:hidden;
+}
+
 .form-group input::placeholder,.form-group textarea::placeholder {
   color:#839387;
 }
