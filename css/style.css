@@ -1408,6 +1408,17 @@ h1 {
   margin-bottom:22px;
 }
 
+/* The widget is a fixed 304px wide; scale it down where the form is narrower */
+@media (max-width:343px) {
+  .form-captcha {
+    min-height:72px;
+  }
+  .form-captcha > div {
+    transform:scale(0.92);
+    transform-origin:0 0;
+  }
+}
+
 /* Honeypot: off-screen rather than display:none, which some bots skip */
 .form-hp {
   position:absolute;
